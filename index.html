@@ -247,7 +247,7 @@ button{font:inherit;cursor:pointer}
   </div>
   <div class="pgrid" id="pgrid"></div>
   <h3 style="margin-top:22px">Flere navn (brukes som feil svaralternativer)</h3>
-  <p>Ett navn per linje. Navnene blandes med navnene på bildene, så det blir vanskeligere å gjette.</p>
+  <p>Ett navn per linje. Bare disse navnene brukes som feil svar – navnene på bildene vises kun der de er riktig svar. Trenger minst 2 navn.</p>
   <textarea id="decoys" rows="6" style="width:100%;font:16px Nunito;padding:10px;border:1px solid #c4cde3;border-radius:10px"></textarea>
   <h3 style="margin-top:22px">Tid</h3>
   <div class="srow">
@@ -641,11 +641,11 @@ function save(){ LS.set('jq-save',{...G,ans:{},ts:Date.now(),drops:[...dropped]}
 function buildTasks(){
  const songs=shuffle(QUIZ.filter(q=>q.g==='song')), films=shuffle(QUIZ.filter(q=>q.g==='film'));
  const pat='FSFFSFSFFSFS'; const order=[...pat].map(c=>c==='S'?songs.shift():films.shift());
- const tasks=order.map(q=>{ const pool=uniqI([...QUIZ.filter(o=>o.g===q.g&&o.id!==q.id).map(o=>o.label),...(q.g==='song'?SONG_DECOYS:FILM_DECOYS)]); const others=shuffle(pool).slice(0,2); const opts=shuffle([q.label,...others]); return {kind:'quiz',part:1,ref:q.id,opts,cor:opts.indexOf(q.label)} });
+ const tasks=order.map(q=>{ const real=new Set(QUIZ.map(o=>o.label.toLowerCase())); const pool=uniqI(q.g==='song'?SONG_DECOYS:FILM_DECOYS).filter(x=>!real.has(x.toLowerCase())); const others=shuffle(pool).slice(0,2); const opts=shuffle([q.label,...others]); return {kind:'quiz',part:1,ref:q.id,opts,cor:opts.indexOf(q.label)} });
  const ps=PH.filter(p=>p.name);
  const names=[...new Set(ps.map(p=>p.name))];
- const npool=uniqI([...names,...decoyNames()]);
- if(ps.length) shuffle(ps).forEach(p=>{ const others=shuffle(npool.filter(n=>n.trim().toLowerCase()!==p.name.trim().toLowerCase())).slice(0,2); if(others.length<2) return; const opts=shuffle([p.name,...others]); tasks.push({kind:'char',part:2,ref:p.id,opts,cor:opts.indexOf(p.name)}) });
+ const taken=new Set(names.map(n=>n.trim().toLowerCase())); const npool=uniqI(decoyNames()).filter(n=>!taken.has(n.trim().toLowerCase()));
+ if(ps.length) shuffle(ps).forEach(p=>{ const others=shuffle(npool).slice(0,2); if(others.length<2) return; const opts=shuffle([p.name,...others]); tasks.push({kind:'char',part:2,ref:p.id,opts,cor:opts.indexOf(p.name)}) });
  return tasks;
 }
 function startTask(i){
