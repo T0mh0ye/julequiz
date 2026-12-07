@@ -1,0 +1,2 @@
+# julequiz
+Julebord konkuranse
