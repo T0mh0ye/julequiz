@@ -243,9 +243,12 @@ button{font:inherit;cursor:pointer}
   <p><strong>Filnavnet er fasit.</strong> Last opp ett bilde per kollega, f.eks. <code>Kari Nordmann.jpg</code> – da blir «Kari Nordmann» riktig svar, og de andre navnene brukes som feil alternativer. Klikk på ansiktet i bildet for å plassere forkledningen, og juster størrelsen med glidebryteren. Bildene lagres bare i denne nettleseren og sendes aldri til mobilene.</p>
   <div class="drop" id="drop">
    <label>Velg bilder<input type="file" id="fileIn" accept="image/*" multiple hidden></label>
-   <div style="margin-top:8px">…eller dra bildene hit. Minst 3 bilder trengs for del 2.</div>
+   <div style="margin-top:8px">…eller dra bildene hit.</div>
   </div>
   <div class="pgrid" id="pgrid"></div>
+  <h3 style="margin-top:22px">Flere navn (brukes som feil svaralternativer)</h3>
+  <p>Ett navn per linje. Navnene blandes med navnene på bildene, så det blir vanskeligere å gjette.</p>
+  <textarea id="decoys" rows="6" style="width:100%;font:16px Nunito;padding:10px;border:1px solid #c4cde3;border-radius:10px"></textarea>
   <h3 style="margin-top:22px">Tid</h3>
   <div class="srow">
    <label for="stepSec"><strong>Sekunder per hint/trinn:</strong></label>
@@ -282,56 +285,62 @@ const FIREBASE_CONFIG = null;
 /* ===================== INNHOLD ===================== */
 const QUIZ = [
  {id:'mariah',g:'song',label:'All I Want for Christmas Is You',sub:'Mariah Carey · 1994',q:[
-  'En bevisst gammeldags produksjon som høres ut som den kunne vært spilt inn i 1963 – kirkeklokker, bjelleklang og en lydvegg Phil Spector ville nikket anerkjennende til.',
-  'Hun bryr seg verken om gaver, snø eller misteltein. Det er bare én ting på ønskelista – og stemmen klatrer helt opp i fløytetonene før det er over.',
-  'Popdivaens julealbum fra 1994 har en låt som åpner rolig og sart … før hun eksploderer med «I don\'t want a lot for Christmas».']},
+  'Et nyinnspilt stykke nostalgi – man skulle tro produsenten hadde gravd fram et glemt masterbånd fra sekstitallets jentegrupper.',
+  'Fortelleren avviser hele ønskelista: pakkene, strømpene over peisen, til og med snøen. Bare ett ønske står igjen.',
+  'En sangerinne med fem oktavers register gir ut sin første julesingel – og runder av med noen av sine berømte fløytetoner.']},
  {id:'bandaid',g:'song',label:'Do They Know It\'s Christmas?',sub:'Band Aid · 1984',q:[
-  'Mer et nødrop enn en poplåt – selve musikken er nesten underordnet. Dette er singelen du kjøper selv om du ikke liker den.',
-  'Bob Geldof og Midge Ure har samlet britisk pops største navn i ett studio på én eneste dag – og Bono får den mest omdiskuterte linja.',
-  'Alle inntektene går til sultofrene i Etiopia, og refrenget «Feed the world» kommer til å ringe i ørene hele vinteren.']},
+  'Musikalsk sett tynn suppe – men det er ikke poenget. Dette er fire minutter med dårlig samvittighet, og den virker.',
+  'Stjernene stilte opp gratis og spilte inn alt på én lang søndag i et studio vest i London. Den mest omstridte linja havner hos en ung irsk vokalist.',
+  'Pengene går til en sultkatastrofe på Afrikas horn – og refrenget ber oss om å «mate verden».']},
  {id:'wham',g:'song',label:'Last Christmas',sub:'Wham! · 1984',q:[
-  'En synth-ballade om et knust hjerte, pakket inn i bjelleklang – sukkersøt på overflaten, med en bitter ettersmak.',
-  'Den ble stoppet fra førsteplassen på listene av en veldedighetssingel – der den samme sangeren selv var med og sang.',
-  'George Michael og Andrew Ridgeley i skihytte-video, med et hjerte som ble gitt bort «året før».']},
+  'Glitrende synthpop om å gi bort noe dyrebart og få det knust – nesten frekt fengende for en så sur historie.',
+  'Den måtte nøye seg med andreplassen på listene den vinteren – slått av en singel som halvparten av duoen selv var med på.',
+  'Musikkvideoen: venner i en skihytte, en brosje som har skiftet eier – og en duo som skilte lag bare to år senere.']},
  {id:'rea',g:'song',label:'Driving Home for Christmas',sub:'Chris Rea · 1986',q:[
-  'En lun, rusten stemme og et avslappet piano – sangen sniker seg så rolig fremover at man nesten kan høre trafikkøen.',
-  'Fortelleren står fast i kø med røde lys overalt, men smiler likevel – snart er han hjemme.',
-  'Gitaristen fra Middlesbrough skal ha skrevet den i baksetet mens kona kjørte ham hjem til jul.']},
+  'Ingen bjeller, intet kor – bare en rusten baryton og et rolig piano. En sang som tar seg god tid, som om den står fast et sted.',
+  'Låtskriveren skal ha fått ideen i passasjersetet, i en endeløs kø på vei nordover i England.',
+  'Han står fast med røde lys på alle kanter og ser på sjåførene ved siden av, men smiler likevel – snart er han hjemme.']},
  {id:'pogues',g:'song',label:'Fairytale of New York',sub:'The Pogues og Kirsty MacColl · 1987',q:[
-  'Juleromantikk? Glem det. Dette er en full, skitten og vakker krangel – kanskje den tristeste julesangen som finnes, og muligens den beste.',
-  'Det irske punk-folkbandet med den tannløse vokalisten får selskap av Kirsty MacColl i en duett om drømmer som gikk i stykker.',
-  'Det begynner i fyllearresten på julaften, mens politikoret synger «Galway Bay» og klokkene ringer inn juledagen.']},
+  'Bitter, sentimental og fullstendig respektløs overfor høytiden – en vals for dem som har mistet alt unntatt humoren.',
+  'En duett der kjærlighetserklæringer og skjellsord kommer i samme åndedrag, framført av en mann med legendarisk dårlige tenner.',
+  'Det begynner i fyllearresten på julaften, mens et politikor synger en gammel irsk sang og klokkene ringer.']},
  {id:'diehard',g:'film',label:'Die Hard',sub:'1988 · Bruce Willis',q:[
-  'Et actionmaskineri med urverkspresisjon – og en skurk med så mye klasse at helten nesten havner i skyggen.',
-  'En barbeint politimann fra New York kryper gjennom ventilasjonssjakter mens terrorister holder julebordet som gisler i en skyskraper i Los Angeles.',
-  'Bruce Willis mot Alan Rickmans Hans Gruber i Nakatomi Plaza. Yippee-ki-yay!']},
+  'Gammeldags heltemot i et skinnende nytt kontorbygg – tørrvittig, brutal og overraskende smart.',
+  'Skurken er en kultivert europeer i dress, helten en sliten politimann uten sko. Firmafesten ender som gisseldrama.',
+  'Et juletre i resepsjonen, en skyskraper i Los Angeles og en ventilasjonssjakt – Yippee-ki-yay.']},
  {id:'home',g:'film',label:'Alene hjemme (Home Alone)',sub:'1990 · Macaulay Culkin',q:[
-  'Et slapstick-maraton der to klønete kjeltringer utsettes for mer smerte enn en tegneseriefigur ville overlevd.',
-  'En storfamilie reiser til Paris i julen – og glemmer én ting hjemme i Chicago: den åtte år gamle sønnen.',
-  'Macaulay Culkin klasker hendene mot kinnene og skriker, mens to innbruddstyver tråkker på leketøy og glødende dørhåndtak.']},
+  'Et barns hevnfantasi gjort om til kinofilm: oppfinnsom, sadistisk og forbløffende morsom.',
+  'Storfamilien flyr over Atlanteren, og først i lufta forstår mor at hun har glemt noe svært viktig hjemme.',
+  'To innbruddstyver møter malingsbokser, glødende dørhåndtak og leker på trappa – mens en åtteåring skriker med hendene på kinnene.']},
  {id:'lampoon',g:'film',label:'Hjelp, det er jul! (Christmas Vacation)',sub:'1989 · Chevy Chase',q:[
-  'En familiejul som går fra ille til katastrofal – og faren som insisterer på at alt skal bli perfekt, gjør bare alt verre.',
-  'Pappa stifter 25 000 lyspærer på huset, og når de endelig tennes går strømmen i hele nabolaget. Så dukker fetteren opp i bobil.',
-  'Chevy Chase er tilbake som Clark Griswold – og verken katten, kalkunen eller juletreet kommer helskinnet fra det.']},
+  'Tredje runde med den samme uheldige familien – og nok en gang er far selv den største katastrofen.',
+  'Ett hus, altfor mange slektninger og et juletre som er altfor stort for stua. Julebonusen fra sjefen lar vente på seg.',
+  '25 000 lyspærer på taket, en fetter i bobil og en katt som tygger på feil ledning.']},
  {id:'holiday',g:'film',label:'The Holiday',sub:'2006 · Nancy Meyers',q:[
-  'Varm og lettbeint romantisk komedie – forutsigbar som en julekalender, men med en rollebesetning som gjør den umulig å mislike.',
-  'To kvinner med knuste hjerter bytter hus over julen: den ene havner i en koselig hytte i England, den andre i en luksusvilla i Los Angeles.',
-  'Cameron Diaz møter Jude Law, og Kate Winslet blir kjent med Jack Black – alt takket være et husbytte på nettet.']},
+  'En romantisk komedie like forutsigbar som den er koselig – men skuespillerne gjør den umulig å mislike.',
+  'To kvinner på hvert sitt kontinent er lei av ulykkelig kjærlighet og bestemmer seg for å bytte liv i to uker.',
+  'Et sjarmerende hus på landet i England mot en luksusvilla i Los Angeles – og en filmkomponist som blir venn med en gammel manusforfatter.']},
  {id:'love',g:'film',label:'Love Actually',sub:'2003 · Richard Curtis',q:[
-  'Et overflødighetshorn av romantikk – så søtt at man risikerer sukkersjokk, men det er nesten umulig å ikke smile.',
-  'Ti kjærlighetshistorier i London fletter seg sammen – blant annet en statsminister som danser gjennom Downing Street 10.',
-  'Hugh Grant, Emma Thompson, Colin Firth – og en mann med plakater på en dørstokk: «To me, you are perfect».']},
+  'Så mange historier at man trenger et kart – en sukkersøt buffet der noen retter smaker bedre enn andre.',
+  'En aldrende rockestjerne gjør comeback med en omskrevet julelåt, og en enkemann hjelper stesønnen gjennom hans første forelskelse.',
+  'En statsminister danser gjennom kontoret sitt, og en mann står på en dørstokk med en bunke plakater.']},
  {id:'grinch',g:'film',label:'Grinchen (The Grinch)',sub:'2000 · Jim Carrey',q:[
-  'Hovedrolleinnehaveren forsvinner under tonnevis av sminke og pels – men energien hans bryter gjennom hver eneste lateksfold.',
-  'I Hvemby elsker alle julen – unntatt én grinete, grønn skapning som bor oppe i fjellet sammen med hunden sin, Max.',
-  'Jim Carrey i Ron Howards filmatisering av Dr. Seuss – om han som vil stjele julen.']},
+  'Et kostymemesterverk som nesten kveles av sin egen overdådighet – heldigvis har hovedrolleinnehaveren gummifjes nok til å bære det.',
+  'Et lite samfunn besatt av gaver og pynt får besøk av en misfornøyd eremitt – med hunden sin som reinsdyr.',
+  'Bygget på en rimet barnebok fra 1957: en grønn skapning fra fjellet vil stjele julen fra Hvemby.']},
  {id:'polar',g:'film',label:'Polarekspressen',sub:'2004 · Tom Hanks',q:[
-  'Teknisk banebrytende – men figurene har et livløst blikk som får mange til å grøsse mer enn å glede seg.',
-  'En gutt som har begynt å tvile på julenissen, blir hentet midt på natten av et mystisk tog med kurs for Nordpolen.',
-  'Tom Hanks spiller konduktøren (og flere andre roller) i motion capture-eventyret. «All aboard!»']}
+  'Teknisk imponerende, men menneskene ser ut som voksfigurer – blikkene er rett og slett litt uhyggelige.',
+  'En gutt som har sluttet å tro, blir hentet midt på natta og må lære å høre en bjelle som bare de troende kan høre.',
+  'Et damplokomotiv suser nordover med barn i pysjamas, og samme skuespiller er både konduktør, far og julenisse.']}
 ];
 const COSTUMES = {grinch:'Grinchen',nisse:'Julenissen',alv:'Alven',lucia:'Lucia'};
 const DEFAULT_CAST = ['grinch','nisse','alv','lucia','alv'];
+/* Ekstra feil svaralternativer */
+const SONG_DECOYS = ['It\'s Beginning to Look a Lot Like Christmas','The Christmas Song','Rudolph the Red-Nosed Reindeer','Baby, It\'s Cold Outside','Only You','Home for Christmas','Walking in the Air','Wintersong','Santa Baby','Blue Christmas'];
+const FILM_DECOYS = ['Livet er vidunderlig','Elf','Snekker Andersen og Julenissen','Reisen til julestjernen','Tante Pose','Fanny og Alexander','Et førjulsmareritt','Christmas Carol','Hjem til jul','Bad Santa','Miracle on 34th Street','Arthurs julegaverace','The Christmas Chronicles'];
+const NAME_DECOYS = ['Per','Turid','Silje','Irene','Hege','Tonje','Kristian','Heidi','Beate','Stine','Christina','Inger Marie','Arvid','Erik','Åse','Monica','Tor'];
+const decoyNames = () => { const v=LS.get('jq-names',null); return Array.isArray(v)?v:NAME_DECOYS };
+const uniqI = a => { const seen=new Set(); return a.filter(x=>{ const k=x.trim().toLowerCase(); if(!k||seen.has(k)) return false; seen.add(k); return true }) };
 const MAXP = 40, PFX = 'julequiz-26-';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -632,10 +641,11 @@ function save(){ LS.set('jq-save',{...G,ans:{},ts:Date.now(),drops:[...dropped]}
 function buildTasks(){
  const songs=shuffle(QUIZ.filter(q=>q.g==='song')), films=shuffle(QUIZ.filter(q=>q.g==='film'));
  const pat='FSFFSFSFFSFS'; const order=[...pat].map(c=>c==='S'?songs.shift():films.shift());
- const tasks=order.map(q=>{ const others=shuffle(QUIZ.filter(o=>o.g===q.g&&o.id!==q.id)).slice(0,2).map(o=>o.label); const opts=shuffle([q.label,...others]); return {kind:'quiz',part:1,ref:q.id,opts,cor:opts.indexOf(q.label)} });
+ const tasks=order.map(q=>{ const pool=uniqI([...QUIZ.filter(o=>o.g===q.g&&o.id!==q.id).map(o=>o.label),...(q.g==='song'?SONG_DECOYS:FILM_DECOYS)]); const others=shuffle(pool).slice(0,2); const opts=shuffle([q.label,...others]); return {kind:'quiz',part:1,ref:q.id,opts,cor:opts.indexOf(q.label)} });
  const ps=PH.filter(p=>p.name);
  const names=[...new Set(ps.map(p=>p.name))];
- if(names.length>=3) shuffle(ps).forEach(p=>{ const others=shuffle(names.filter(n=>n!==p.name)).slice(0,2); const opts=shuffle([p.name,...others]); tasks.push({kind:'char',part:2,ref:p.id,opts,cor:opts.indexOf(p.name)}) });
+ const npool=uniqI([...names,...decoyNames()]);
+ if(ps.length) shuffle(ps).forEach(p=>{ const others=shuffle(npool.filter(n=>n.trim().toLowerCase()!==p.name.trim().toLowerCase())).slice(0,2); if(others.length<2) return; const opts=shuffle([p.name,...others]); tasks.push({kind:'char',part:2,ref:p.id,opts,cor:opts.indexOf(p.name)}) });
  return tasks;
 }
 function startTask(i){
@@ -699,7 +709,7 @@ function renderLobbyPlayers(){
 }
 function renderCast(){
  const c=$('cast'); if(!G||G.ph!=='lobby'){ c.innerHTML=''; return }
- const list=(PH.length>=3?PH.map(p=>p.costume):DEFAULT_CAST).slice(0,7);
+ const list=(PH.length?PH.map(p=>p.costume):DEFAULT_CAST).slice(0,7);
  c.innerHTML=list.map((t,i)=>`<div class="c" style="animation-delay:-${i*.4}s">${charSVG(t).replace('class="bob"',`class="bob" style="animation-delay:-${i*.5}s"`)}<span>${COSTUMES[t]}</span></div>`).join('');
 }
 function optTiles(task,reveal){
@@ -775,8 +785,8 @@ function renderSetup(){
   <label>Ansiktsstørrelse<input type="range" data-f="fw" min=".1" max=".9" step=".01" value="${p.fw}"></label>
   <div class="st">${[1,2,3,4].map(s=>`<button data-st="${s}" class="${(+(p._st||1))===s?'on':''}">${s<4?'Trinn '+s:'Uten'}</button>`).join('')}<button class="rm" data-rm="${p.id}">Fjern</button></div></div>`).join('');
  const names=PH.map(p=>p.name.trim().toLowerCase()); const dup=names.some((n,i)=>names.indexOf(n)!==i);
- g.insertAdjacentHTML('beforeend', PH.length<3?`<p class="warn" style="grid-column:1/-1">${PH.length} bilde${PH.length===1?'':'r'} lastet opp – del 2 hoppes over til det er minst 3.</p>`:dup?`<p class="warn" style="grid-column:1/-1">To bilder har samme navn – gi dem ulike navn.</p>`:'');
- $('stepSec').value=String(stepSec); $('netInfo').textContent=netText();
+ g.insertAdjacentHTML('beforeend', !PH.length?`<p class="warn" style="grid-column:1/-1">Ingen bilder lastet opp – del 2 hoppes over.</p>`:dup?`<p class="warn" style="grid-column:1/-1">To bilder har samme navn – gi dem ulike navn.</p>`:'');
+ $('stepSec').value=String(stepSec); $('decoys').value=decoyNames().join('\n'); $('netInfo').textContent=netText();
 }
 function setupEvents(){
  const g=$('pgrid');
@@ -794,6 +804,7 @@ function setupEvents(){
  $('fileIn').addEventListener('change',e=>addFiles([...e.target.files]));
  const d=$('drop'); d.addEventListener('dragover',e=>{e.preventDefault();d.style.background='#e2f0ff'}); d.addEventListener('dragleave',()=>d.style.background='');
  d.addEventListener('drop',e=>{e.preventDefault();d.style.background='';addFiles([...e.dataTransfer.files])});
+ $('decoys').addEventListener('input',e=>LS.set('jq-names',e.target.value.split('\n').map(x=>x.trim()).filter(Boolean)));
  $('stepSec').addEventListener('change',e=>{stepSec=+e.target.value;LS.set('jq-step',stepSec)});
  $('setupBtn').onclick=()=>{ renderSetup(); $('setup').classList.remove('hidden') };
  $('setupClose').onclick=()=>{ $('setup').classList.add('hidden'); render() };

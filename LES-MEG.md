@@ -29,5 +29,9 @@ Spillet bruker PeerJS (direkte tilkobling mellom nettleserne). Noen bedriftsnett
 - Den enkleste løsningen er ofte å la PC-en bruke delt internett fra en mobil.
 - Det mest robuste alternativet er Firebase: lag et gratis prosjekt på firebase.google.com, slå på *Realtime Database* (testmodus) og lim inn config-objektet i `FIREBASE_CONFIG` øverst i skriptet i `index.html`.
 
+## Feil svaralternativer
+- Sanger og filmer: de feile alternativene trekkes tilfeldig fra de andre sangene/filmene i quizen pluss en ekstra liste (`SONG_DECOYS` og `FILM_DECOYS` øverst i skriptet).
+- Kollegaer: de feile alternativene trekkes fra navnene på de andre bildene pluss lista «Flere navn» under **Oppsett**. Der kan du legge til og fjerne navn, ett per linje. Del 2 virker allerede fra ett bilde.
+
 ## Endre sitater
 Sitatene ligger i `QUIZ`-lista øverst i skriptet. De er fritt gjenfortalt i stil med samtidige anmeldelser og er ikke ordrette sitater. Du kan gjerne bytte dem ut med ekte sitater.
