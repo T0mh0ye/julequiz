@@ -133,6 +133,7 @@ button{font:inherit;cursor:pointer}
 .pod .s.hid .who,.pod .s.hid .pt{visibility:hidden}
 .pod .s.show .who{animation:pop .7s cubic-bezier(.3,1.6,.5,1)}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:6}
+.netline{margin:12px 0 0;font-weight:800;font-size:clamp(14px,1.1vw,20px);opacity:.85}.netline.ok{color:#8ff0ad}.netline.bad{color:#ffb3b3;opacity:1}
 .note{font-size:clamp(13px,1vw,17px);opacity:.7;margin-top:auto}
 
 /* oppsett */
@@ -374,7 +375,7 @@ function hostTransport(code, onMsg, onPresence, onReady, onErr){
  // PeerJS (WebRTC)
  const peer=new Peer(PFX+code,{debug:0}); const conns=new Map();
  peer.on('open',onReady);
- peer.on('error',e=>{ if(e.type==='unavailable-id') onErr('taken'); else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error') onErr('net'); });
+ peer.on('error',e=>{ if(e.type==='unavailable-id') onErr('taken'); else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){ onErr('net'); setTimeout(()=>{ if(peer.disconnected&&!peer.destroyed) try{peer.reconnect()}catch(x){} },3000) } });
  peer.on('disconnected',()=>{ if(!peer.destroyed) setTimeout(()=>{try{peer.reconnect()}catch(e){}},1500) });
  peer.on('connection',conn=>{
   conn.on('open',()=>{ if(last) try{conn.send(last)}catch(e){} });
@@ -591,7 +592,7 @@ async function addFiles(files){
 }
 
 /* ===================== VERT: SPILLOGIKK ===================== */
-let G=null, T=null, tickH=null, stepSec=LS.get('jq-step',10);
+let resumable=null, G=null, T=null, tickH=null, stepSec=LS.get('jq-step',10);
 function freshGame(code){ return {code,gid:Math.random().toString(36).slice(2,7),ph:'lobby',players:{},tasks:[],ti:-1,step:0,tStart:0,ans:{},pod:0,rej:{},drops:[]} }
 const plist=()=>Object.entries(G.players).map(([pid,p])=>({pid,...p}));
 const ranked=()=>plist().sort((a,b)=>b.score-a.score||a.time-b.time||a.name.localeCompare(b.name));
@@ -602,7 +603,10 @@ function startHosting(code){
   if(err==='taken'){ G.code=newCode(); save(); startHosting(G.code); render() } else setNet(err) });
 }
 let netState='…';
-function setNet(s){ netState=s; const el=$('netInfo'); if(el) el.textContent=netText(); }
+function setNet(s){ netState=s; const el=$('netInfo'); if(el) el.textContent=netText(); updNetLine(); }
+function updNetLine(){ const el=$('netLine'); if(!el) return;
+ el.textContent = netState==='ok' ? 'Klar – mobilene kan melde seg på.' : (netState==='net'||netState==='fail') ? 'Får ikke kontakt med koblingstjenesten. Sjekk internett på denne PC-en, eller last siden på nytt.' : 'Kobler til …';
+ el.className='netline'+(netState==='ok'?' ok':netState==='…'?'':' bad'); }
 function netText(){ return `Tilkobling: ${MODE==='peer'?'PeerJS (direkte mellom nettlesere)':MODE==='firebase'?'Firebase':'lokal test (samme nettleser)'} – ${netState==='ok'?'klar':netState==='net'?'feil mot tjeneren, prøver igjen':netState}`; }
 function onMsg(m){
  if(!m||!m.pid||typeof m.pid!=='string'||m.pid.length>40) return;
@@ -682,7 +686,7 @@ function next(){
   else if(G.tasks[G.ti+1].part!==G.tasks[G.ti].part){ G.ph='intro'; G.part=2 }
   else { startTask(G.ti+1); return; } }
  else if(G.ph==='board'){ if(G.tasks[G.ti+1]&&G.tasks[G.ti+1].part!==(G.tasks[G.ti]||{}).part&&G.ti>=0){ G.ph='intro'; G.part=2 } else { startTask(G.ti+1); return; } }
- else if(G.ph==='podium'){ if(G.pod<3){ G.pod++; if(G.pod===3) confetti(); } else return; }
+ else if(G.ph==='podium'){ if(G.pod<3){ G.pod++; if(G.pod===3) confetti(); } else { newGameSamePlayers(); return; } }
  render(); push(); save();
 }
 
@@ -699,8 +703,8 @@ function updNext(){
  if(G.ph==='reveal'){ const n=G.tasks.length; t=G.ti>=n-1?'Kår vinnerne':(G.ti+1)%3===0?'Se stillingen':G.tasks[G.ti+1].part!==G.tasks[G.ti].part?'Til del 2':'Neste oppgave'; }
  if(G.ph==='intro') t=G.part===2?'Første forkledning':'Første oppgave';
  if(G.ph==='board'&&G.tasks[G.ti+1]&&G.tasks[G.ti+1].part!==G.tasks[G.ti].part) t='Til del 2';
- if(G.ph==='podium') t=['Vis 3. plass','Vis 2. plass','Vis vinneren','Gratulerer!'][G.pod];
- b.textContent=t; b.disabled=(G.ph==='lobby'&&!plist().length)||(G.ph==='podium'&&G.pod>=3);
+ if(G.ph==='podium') t=['Vis 3. plass','Vis 2. plass','Vis vinneren','Nytt spill'][G.pod];
+ b.textContent=t; b.disabled=(G.ph==='lobby'&&!plist().length);
 }
 function joinURL(){ return location.origin+location.pathname+location.search+'#'+G.code }
 function renderLobbyPlayers(){
@@ -726,8 +730,10 @@ function render(){
   m.innerHTML=`<div class="lob"><h1>Den store <span>julequizen</span></h1><p class="lead">Skann koden med mobilen, skriv inn navnet ditt – og bli med!</p>
   <div class="join"><div class="qr">${qr}</div><div style="margin-top:6px;font-weight:800">eller tast koden</div><div class="code">${G.code}</div><small>${esc(location.host+location.pathname)}</small></div>
   <div class="plist" id="plist"></div></div>
+  <p class="netline" id="netLine"></p>
+  ${resumable?`<p style="margin-top:10px"><button class="ghost" id="resumeBtn">Fortsett det avbrutte spillet (oppgave ${resumable.ti+1} av ${resumable.tasks.length}, ${Object.keys(resumable.players||{}).length} spillere)</button></p>`:''}
   ${location.protocol==='file:'?'<p class="warn" style="color:#18213d;margin-top:12px">Siden er åpnet som lokal fil – mobilene kan ikke nå den. Legg filen ut på en nettside først (se veiledningen).</p>':''}`;
-  renderLobbyPlayers(); return; }
+  renderLobbyPlayers(); updNetLine(); const rb=$('resumeBtn'); if(rb) rb.onclick=resumeGame; return; }
  if(G.ph==='intro'){
   const p2=G.part===2, nc=G.tasks.filter(t=>t.part===2).length;
   m.innerHTML=`<div class="intro"><div class="k">Del ${p2?2:1}</div><h1>${p2?'Hvem skjuler seg bak forkledningen?':'Hvilken julesang eller -film?'}</h1>
@@ -814,6 +820,16 @@ function setupEvents(){
 let armed=0; function confirmBox(msg){ // innebygget «trykk to ganger»-bekreftelse
  if(Date.now()-armed<4000){ armed=0; return true } armed=Date.now();
  const w=document.createElement('p'); w.className='warn'; w.textContent=msg+' Trykk på knappen en gang til for å bekrefte.'; $('netInfo').before(w); setTimeout(()=>w.remove(),4000); return false; }
+function resumeGame(){
+ const sv=resumable; resumable=null; if(!sv) return;
+ G=sv; G.ans={}; resetTree(); dropped=new Set(sv.drops||[]); dropped.forEach(i=>placeDropped(i,false));
+ if(G.ph==='q'||G.ph==='reveal') G.ph='board';
+ Object.values(G.players).forEach(p=>p.on=MODE==='peer'?false:true);
+ save(); startHosting(G.code); render();
+}
+function newGameSamePlayers(){
+ const keep=G.players; G=freshGame(G.code); Object.entries(keep).forEach(([k,p])=>G.players[k]={...p,score:0,time:0,last:null}); resetTree(); save(); push(); render();
+}
 function resetTree(){ dropped=new Set(); $('treeCol').innerHTML=treeSVG() }
 
 async function hostMain(){
@@ -822,10 +838,8 @@ async function hostMain(){
  PH=rows.map(r=>({...r,url:URL.createObjectURL(r.blob)}));
  $('treeCol').innerHTML=treeSVG();
  const sv=LS.get('jq-save',null);
- if(sv&&Date.now()-sv.ts<8*3600e3){ G=sv; G.ans={}; dropped=new Set(sv.drops||[]); dropped.forEach(i=>placeDropped(i,false));
-  if(G.ph==='q'||G.ph==='reveal'){ G.ph=G.ti>=0?'board':'lobby'; if(G.ti>=G.tasks.length-1&&G.ti>=0){G.ph='podium';G.pod=G.pod||0} }
-  Object.values(G.players).forEach(p=>p.on=MODE==='peer'?false:true);
- } else G=freshGame(newCode());
+ resumable=(sv&&Date.now()-sv.ts<8*3600e3&&sv.ph!=='podium'&&sv.ph!=='lobby'&&sv.ti>=0&&sv.ti<(sv.tasks||[]).length-1)?sv:null;
+ G=freshGame(newCode());
  save(); setupEvents(); startHosting(G.code); render();
  $('nextBtn').onclick=next;
  $('main').addEventListener('click',e=>{ const k=e.target.dataset&&e.target.dataset.kick; if(k&&G.ph==='lobby'){ delete G.players[k]; G.rej[k]='kick'; save(); push(); renderSoft() } });
