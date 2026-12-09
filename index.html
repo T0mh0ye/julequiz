@@ -271,8 +271,13 @@ button{font:inherit;cursor:pointer}
  <div class="pbody" id="pBody"></div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<!-- Bibliotekene ligger i lib/ i repoet; CDN brukes bare hvis de lokale filene mangler -->
+<script src="lib/qrcode.js"></script>
+<script src="lib/peerjs.min.js"></script>
+<script>
+if(!window.qrcode) document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"><\/script>');
+if(!window.Peer) document.write('<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"><\/script>');
+</script>
 <script>
 /* ====================================================================
    VALGFRITT: Firebase Realtime Database i stedet for PeerJS.
@@ -280,6 +285,9 @@ button{font:inherit;cursor:pointer}
    blokkerer direkte tilkoblinger. La stå som null for å bruke PeerJS.
    ==================================================================== */
 const FIREBASE_CONFIG = null;
+/* VALGFRITT: TURN-server for nett som blokkerer direkte tilkoblinger (f.eks. gratis fra metered.ca).
+   Eksempel: [{urls:'turn:a.relay.metered.ca:443?transport=tcp',username:'…',credential:'…'}] */
+const TURN_SERVERS = [];
 </script>
 <script>
 {
@@ -355,6 +363,7 @@ const SHAPES = ['<svg viewBox="-12 -12 24 24"><path d="M0-11 3.2-3.5 11-3.4 4.8 
 
 /* ===================== TRANSPORT =====================
    Felles grensesnitt: verten kringkaster hele tilstanden, spillerne sender meldinger til verten. */
+const PEER_OPTS = {debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'},...TURN_SERVERS]}};
 const MODE = FIREBASE_CONFIG ? 'firebase' : (/[?&]local\b/.test(location.search) ? 'local' : 'peer');
 let fbDb = null;
 async function fb(){ if(fbDb) return fbDb;
@@ -373,7 +382,8 @@ function hostTransport(code, onMsg, onPresence, onReady, onErr){
    ref.child('msgs').on('child_added',snap=>{ const m=snap.val(); snap.ref.remove(); onMsg(m) }); onReady(); if(last) ref.child('state').set(last); }) }).catch(()=>onErr('fail'));
   return {send(s){last=s;if(ref)ref.child('state').set(JSON.parse(JSON.stringify(s)))},close(){if(ref)ref.child('msgs').off()}}; }
  // PeerJS (WebRTC)
- const peer=new Peer(PFX+code,{debug:0}); const conns=new Map();
+ if(!window.Peer){ setTimeout(()=>onErr('nolib'),0); return {send(){},close(){}} }
+ const peer=new Peer(PFX+code,PEER_OPTS); const conns=new Map();
  peer.on('open',onReady);
  peer.on('error',e=>{ if(e.type==='unavailable-id') onErr('taken'); else if(e.type==='network'||e.type==='server-error'||e.type==='socket-error'){ onErr('net'); setTimeout(()=>{ if(peer.disconnected&&!peer.destroyed) try{peer.reconnect()}catch(x){} },3000) } });
  peer.on('disconnected',()=>{ if(!peer.destroyed) setTimeout(()=>{try{peer.reconnect()}catch(e){}},1500) });
@@ -390,25 +400,34 @@ function playerTransport(code, onState, onStatus, onOpen){
  if(MODE==='local'){ const bc=new BroadcastChannel(PFX+code);
   bc.onmessage=e=>{ if(e.data&&e.data.to==='all'){ onStatus(true); onState(e.data.s) } };
   setTimeout(onOpen,30);
-  return {send(m){bc.postMessage({to:'host',m})},close(){bc.close()}}; }
+  return {retry(){onOpen()},send(m){bc.postMessage({to:'host',m})},close(){bc.close()}}; }
  if(MODE==='firebase'){ let ref; fb().then(db=>{ ref=db.ref('julequiz/'+code);
    ref.child('state').on('value',s=>{ const v=s.val(); if(v){ onStatus(true); onState(v) } });
    db.ref('.info/connected').on('value',s=>onStatus(!!s.val())); onOpen(); });
-  return {send(m){ if(ref) ref.child('msgs').push(m) },close(){ if(ref) ref.child('state').off() }}; }
- let peer=null, conn=null, timer=null, dead=false, queue=[];
- const retry=()=>{ onStatus(false); if(timer||dead) return; timer=setTimeout(()=>{timer=null;start()},2500) };
+  return {retry(){},send(m){ if(ref) ref.child('msgs').push(m) },close(){ if(ref) ref.child('state').off() }}; }
+ if(!window.Peer){ setTimeout(()=>onStatus('nolib'),0); return {send(){},close(){}} }
+ // Hvert tilkoblingsforsøk har sitt eget nummer (gen). Hendelser fra gamle, nedlagte forsøk ignoreres,
+ // slik at et forsøk som tar litt tid ikke blir avbrutt av sitt eget opprydningsarbeid.
+ let peer=null, conn=null, timer=null, dead=false, queue=[], gen=0, tries=0, startedAt=0;
+ const schedule=()=>{ if(timer||dead) return; tries++; timer=setTimeout(()=>{timer=null;start()},Math.min(1500*tries,6000)) };
  function start(){
+  const g=++gen; startedAt=Date.now();
   try{ if(peer) peer.destroy() }catch(e){}
-  peer=new Peer({debug:0});
-  peer.on('open',()=>{ conn=peer.connect(PFX+code,{reliable:true});
-   conn.on('open',()=>{ onStatus(true); onOpen(); const q=queue; queue=[]; q.forEach(m=>conn.send(m)) });
-   conn.on('data',onState); conn.on('close',retry); conn.on('error',retry); });
-  peer.on('error',e=>{ if(e.type==='peer-unavailable') onStatus('nohost'); retry() });
-  peer.on('disconnected',retry);
+  conn=null; const pr=new Peer(PEER_OPTS); peer=pr;
+  const fail=why=>{ if(g!==gen||dead) return; clearTimeout(to); onStatus(why||(tries>=2?'slow':false)); schedule() };
+  const to=setTimeout(()=>fail('slow'),20000); // ICE kan henge uten å si fra – gi opp forsøket etter 20 s
+  pr.on('open',()=>{ if(g!==gen) return; const c=pr.connect(PFX+code,{reliable:true}); conn=c;
+   c.on('open',()=>{ if(g!==gen) return; clearTimeout(to); tries=0; onStatus(true); onOpen(); const q=queue; queue=[]; q.forEach(m=>{try{c.send(m)}catch(e){}}) });
+   c.on('data',d=>{ if(g===gen) onState(d) });
+   c.on('close',()=>fail()); c.on('error',()=>fail()); });
+  pr.on('error',e=>fail(e.type==='peer-unavailable'?'nohost':e.type==='browser-incompatible'?'compat':null));
+  // Mister vi bare kontakten med koblingstjenesten, men datakanalen til storskjermen er oppe, er alt i orden.
+  pr.on('disconnected',()=>{ if(g!==gen||(conn&&conn.open)) return; fail() });
  }
  start();
- document.addEventListener('visibilitychange',()=>{ if(!document.hidden && !(conn&&conn.open)){ clearTimeout(timer); timer=null; start() } });
- return {send(m){ if(conn&&conn.open) try{conn.send(m)}catch(e){queue.push(m)} else queue.push(m) },close(){dead=true;try{peer.destroy()}catch(e){}}};
+ document.addEventListener('visibilitychange',()=>{ if(!document.hidden && !dead && !(conn&&conn.open) && Date.now()-startedAt>6000){ clearTimeout(timer); timer=null; start() } });
+ const api={retry(){ if(dead) return; clearTimeout(timer); timer=null; tries=0; start() }};
+ return Object.assign(api,{send(m){ if(conn&&conn.open) try{conn.send(m)}catch(e){queue.push(m)} else queue.push(m) },close(){dead=true;clearTimeout(timer);try{peer.destroy()}catch(e){}}});
 }
 
 /* ===================== GRAFIKK ===================== */
@@ -605,7 +624,7 @@ function startHosting(code){
 let netState='…';
 function setNet(s){ netState=s; const el=$('netInfo'); if(el) el.textContent=netText(); updNetLine(); }
 function updNetLine(){ const el=$('netLine'); if(!el) return;
- el.textContent = netState==='ok' ? 'Klar – mobilene kan melde seg på.' : (netState==='net'||netState==='fail') ? 'Får ikke kontakt med koblingstjenesten. Sjekk internett på denne PC-en, eller last siden på nytt.' : 'Kobler til …';
+ el.textContent = netState==='ok' ? 'Klar – mobilene kan melde seg på.' : netState==='nolib' ? 'Spillmotoren ble ikke lastet. Last siden på nytt.' : (netState==='net'||netState==='fail') ? 'Får ikke kontakt med koblingstjenesten. Sjekk internett på denne PC-en, eller last siden på nytt.' : 'Kobler til …';
  el.className='netline'+(netState==='ok'?' ok':netState==='…'?'':' bad'); }
 function netText(){ return `Tilkobling: ${MODE==='peer'?'PeerJS (direkte mellom nettlesere)':MODE==='firebase'?'Firebase':'lokal test (samme nettleser)'} – ${netState==='ok'?'klar':netState==='net'?'feil mot tjeneren, prøver igjen':netState}`; }
 function onMsg(m){
@@ -865,7 +884,7 @@ function pRender(){
   return; }
  const s=PS; const mine=s&&s.P?s.P[me.pid]:null;
  if(s&&s.rej&&s.rej[me.pid]){ b.innerHTML=s.rej[me.pid]==='full'?`<div class="pcardm"><h2>Spillet er fullt</h2><p>Det er allerede ${MAXP} spillere med. Heng med på storskjermen!</p></div>`:`<div class="pcardm"><h2>Du ble fjernet</h2><p>Verten fjernet navnet. Du kan melde deg på igjen med et annet navn.</p><button class="bigbtn" id="back">Tilbake</button></div>`; const bk=$('back'); if(bk) bk.onclick=()=>{ me.pid='u'+Math.random().toString(36).slice(2,10); LS.set('jq-pid',me.pid); leave() }; return }
- if(!s){ b.innerHTML=`<div class="pcardm"><h2>Kobler til …</h2><p>Finner spill ${esc(me.code)}.</p><p class="mini" id="nh"></p><button class="bigbtn" id="back" style="margin-top:10px">Tilbake</button></div>`; $('back').onclick=leave; return }
+ if(!s){ b.innerHTML=`<div class="pcardm"><h2>Kobler til …</h2><p>Finner spill ${esc(me.code)}.</p><p class="mini" id="nh"></p><button class="bigbtn" id="retry" style="margin-top:10px">Prøv igjen</button><button class="bigbtn" id="back" style="margin-top:10px;background:#8a94b0;box-shadow:0 6px 0 #5d6680">Tilbake</button></div>`; $('back').onclick=leave; $('retry').onclick=()=>{ if(PT&&PT.retry) PT.retry() }; showNet(); return }
  if(!mine){ b.innerHTML=`<div class="pcardm"><h2>Melder deg på …</h2><p>Hvis dette tar tid, prøv igjen.</p><button class="bigbtn" id="back">Tilbake</button></div>`; $('back').onclick=leave; return }
  const [name,score,rank,lastPts,,ok]=mine; if(name!==me.name){ me.name=name; $('pMe').textContent=name }
  const info=`<p class="mini">${score} poeng · ${rank}. plass av ${s.n}</p>`;
@@ -889,6 +908,13 @@ function pRender(){
  b.innerHTML=`<div class="pcardm"><h2>Følg med på storskjermen</h2></div>`;
 }
 function leave(){ if(PT) PT.close(); PT=null; PS=null; history.replaceState(null,'',location.pathname+location.search); pRender() }
+let netWhy=null;
+function showNet(){ const nh=$('nh'); if(!nh) return;
+ nh.textContent = netWhy==='nohost' ? 'Fant ikke spillet – sjekk at koden stemmer med storskjermen. Prøver igjen …'
+  : netWhy==='slow' ? 'Tilkoblingen tar lang tid. Prøv å slå av wifi og bruke mobildata (eller omvendt), og trykk «Prøv igjen».'
+  : netWhy==='nolib' ? 'Spillet ble ikke lastet helt. Last siden på nytt.'
+  : netWhy==='compat' ? 'Nettleseren støtter ikke spillet. Prøv Safari eller Chrome.'
+  : netWhy===false ? 'Prøver igjen …' : ''; }
 function connectPlayer(){
  if(PT) PT.close(); PS=null;
  history.replaceState(null,'',location.pathname+location.search+'#'+me.code);
@@ -896,7 +922,7 @@ function connectPlayer(){
  PT=playerTransport(me.code,s=>{ const prev=PS&&PS.ph+(PS.task?PS.task.qid:'')+PS.ti+(PS.P&&PS.P[me.pid]?PS.P[me.pid].join():'')+PS.n+PS.pod; PS=s; recvAt=performance.now();
    if(!s.P||!s.P[me.pid]){ if(!(s.rej&&s.rej[me.pid])) sendJoin() }
    const now=s.ph+(s.task?s.task.qid:'')+s.ti+(s.P&&s.P[me.pid]?s.P[me.pid].join():'')+s.n+s.pod; if(now!==prev) pRender() },
-  ok=>{ $('pDot').classList.toggle('ok',ok===true); if(ok==='nohost'){ const nh=$('nh'); if(nh) nh.textContent='Fant ikke spillet ennå – sjekk koden. Prøver igjen …' } },
+  ok=>{ $('pDot').classList.toggle('ok',ok===true); netWhy=ok; showNet() },
   sendJoin);
  pRender();
 }

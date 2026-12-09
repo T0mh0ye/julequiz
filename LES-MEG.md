@@ -25,8 +25,11 @@ Mobilene må kunne åpne spillet, så filen må ligge på en vanlig https-adress
 - Test også på ekte: skann QR-koden med to mobiler, én på wifi og én på 4G/5G.
 
 ## Hvis mobilene ikke får koblet seg til
+- Mobilen viser nå en forklaring og en «Prøv igjen»-knapp hvis tilkoblingen tar tid. Første tips: slå av wifi og bruk mobildata (eller omvendt).
+- Storskjermen viser «Klar – mobilene kan melde seg på» under QR-koden når den er klar.
 Spillet bruker PeerJS (direkte tilkobling mellom nettleserne). Noen bedriftsnett blokkerer dette.
 - Den enkleste løsningen er ofte å la PC-en bruke delt internett fra en mobil.
+- Blokkerer jobbnettet direkte tilkoblinger, kan du legge inn en gratis TURN-server (f.eks. fra metered.ca) i `TURN_SERVERS` øverst i skriptet.
 - Det mest robuste alternativet er Firebase: lag et gratis prosjekt på firebase.google.com, slå på *Realtime Database* (testmodus) og lim inn config-objektet i `FIREBASE_CONFIG` øverst i skriptet i `index.html`.
 
 ## Feil svaralternativer
