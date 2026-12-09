@@ -58,7 +58,11 @@ button{font:inherit;cursor:pointer}
 .join small{display:block;font-size:clamp(12px,.95vw,17px);opacity:.75;word-break:break-all}
 .plist h3{font-size:clamp(18px,1.8vw,32px);margin-bottom:1vh}
 .plist h3 em{font-style:normal;color:var(--gold)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;max-height:30vh;overflow:hidden}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips.z1{gap:6px}.chips.z1 .pc{font-size:clamp(12px,1.05vw,19px);padding:4px 11px}
+.chips.z2{gap:5px}.chips.z2 .pc{font-size:clamp(11px,.9vw,16px);padding:3px 9px}
+.chips.z3{gap:4px}.chips.z3 .pc{font-size:clamp(10px,.78vw,14px);padding:2px 7px;box-shadow:none}
+#cast.small{height:19vh}
 .pc{background:#fff;color:var(--cardInk);border-radius:99px;padding:6px 14px;font-weight:800;font-size:clamp(14px,1.25vw,22px);box-shadow:0 4px 0 #0003;animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
 .pc.off{opacity:.45}
 .pc button{border:0;background:none;color:#b33;padding:0 0 0 6px;font-weight:800}
@@ -415,7 +419,7 @@ function playerTransport(code, onState, onStatus, onOpen){
   try{ if(peer) peer.destroy() }catch(e){}
   conn=null; const pr=new Peer(PEER_OPTS); peer=pr;
   const fail=why=>{ if(g!==gen||dead) return; clearTimeout(to); onStatus(why||(tries>=2?'slow':false)); schedule() };
-  const to=setTimeout(()=>fail('slow'),20000); // ICE kan henge uten å si fra – gi opp forsøket etter 20 s
+  const to=setTimeout(()=>fail('slow'),20000+10000*Math.min(tries,2)); // ICE kan henge uten å si fra – gi opp forsøket etter 20 s
   pr.on('open',()=>{ if(g!==gen) return; const c=pr.connect(PFX+code,{reliable:true}); conn=c;
    c.on('open',()=>{ if(g!==gen) return; clearTimeout(to); tries=0; onStatus(true); onOpen(); const q=queue; queue=[]; q.forEach(m=>{try{c.send(m)}catch(e){}}) });
    c.on('data',d=>{ if(g===gen) onState(d) });
@@ -619,16 +623,20 @@ const newCode=()=>String(1000+rnd(9000));
 function startHosting(code){
  if(T) T.close();
  T=hostTransport(code,onMsg,(pid,on)=>{ const p=G.players[pid]; if(p){p.on=on;renderSoft()} },()=>{ setNet('ok'); push() },err=>{
-  if(err==='taken'){ G.code=newCode(); save(); startHosting(G.code); render() } else setNet(err) });
+  if(err==='taken'){
+   // Har spillet startet eller spillere meldt seg på, beholder vi koden og prøver igjen (tjenesten slipper den etter kort tid).
+   if(G.ph!=='lobby'||plist().length){ setNet('wait'); clearTimeout(takenT); takenT=setTimeout(()=>{ if(G.code===code) startHosting(code) },5000); }
+   else { G.code=newCode(); save(); startHosting(G.code); render() }
+  } else setNet(err) });
 }
-let netState='…';
+let netState='…', takenT=null;
 function setNet(s){ netState=s; const el=$('netInfo'); if(el) el.textContent=netText(); updNetLine(); }
 function updNetLine(){ const el=$('netLine'); if(!el) return;
- el.textContent = netState==='ok' ? 'Klar – mobilene kan melde seg på.' : netState==='nolib' ? 'Spillmotoren ble ikke lastet. Last siden på nytt.' : (netState==='net'||netState==='fail') ? 'Får ikke kontakt med koblingstjenesten. Sjekk internett på denne PC-en, eller last siden på nytt.' : 'Kobler til …';
+ el.textContent = netState==='ok' ? 'Klar – mobilene kan melde seg på.' : netState==='nolib' ? 'Spillmotoren ble ikke lastet. Last siden på nytt.' : netState==='wait' ? 'Kobler til igjen med samme kode …' : (netState==='net'||netState==='fail') ? 'Får ikke kontakt med koblingstjenesten. Sjekk internett på denne PC-en, eller last siden på nytt.' : 'Kobler til …';
  el.className='netline'+(netState==='ok'?' ok':netState==='…'?'':' bad'); }
 function netText(){ return `Tilkobling: ${MODE==='peer'?'PeerJS (direkte mellom nettlesere)':MODE==='firebase'?'Firebase':'lokal test (samme nettleser)'} – ${netState==='ok'?'klar':netState==='net'?'feil mot tjeneren, prøver igjen':netState}`; }
 function onMsg(m){
- if(!m||!m.pid||typeof m.pid!=='string'||m.pid.length>40) return;
+ if(!m||typeof m.pid!=='string'||!/^[a-z0-9]{3,24}$/i.test(m.pid)) return;
  if(m.t==='join'){
   let name=String(m.name||'').replace(/\s+/g,' ').trim().slice(0,16)||'Spiller';
   const p=G.players[m.pid];
@@ -644,7 +652,7 @@ function onMsg(m){
   G.ans[m.pid]={c:m.c|0,t:performance.now()-G.tStart};
   renderSoft(); pushSoon();
   const online=plist().filter(q=>q.on!==false);
-  if(online.length && online.every(q=>G.ans[q.pid])) setTimeout(()=>{ if(G.ph==='q') endTask() },900);
+  if(online.length && online.every(q=>G.ans[q.pid])){ const ti=G.ti, gid=G.gid; setTimeout(()=>{ if(G.ph==='q'&&G.ti===ti&&G.gid===gid) endTask() },900) }
  }
 }
 const qid=()=>G.gid+'-'+G.ti;
@@ -660,7 +668,7 @@ function push(){
  if(task) s.part=task.part;
  T.send(s);
 }
-function save(){ LS.set('jq-save',{...G,ans:{},ts:Date.now(),drops:[...dropped]}) }
+function save(){ if(resumable&&G.ph==='lobby') return; LS.set('jq-save',{...G,ans:{},ts:Date.now(),drops:[...dropped]}) }
 function buildTasks(){
  const songs=shuffle(QUIZ.filter(q=>q.g==='song')), films=shuffle(QUIZ.filter(q=>q.g==='film'));
  const pat='FSFFSFSFFSFS'; const order=[...pat].map(c=>c==='S'?songs.shift():films.shift());
@@ -682,12 +690,13 @@ function tick(){
  const el=performance.now()-G.tStart, sm=stepSec*1000;
  const st=Math.min(3,1+Math.floor(el/sm));
  if(st!==G.step){ G.step=st; dropOrnament(); render(); push(); }
- const bar=document.querySelector('#main .bar i'); if(bar) bar.style.width=Math.max(0,100-el/(sm*30))+'%';
+ const bar=document.querySelector('#main .bar i'); if(bar) bar.style.width=Math.max(0,100-el/(sm*3)*100)+'%';
  document.querySelectorAll('[data-cd]').forEach(e=>{ const at=+e.dataset.cd*sm; e.textContent=Math.max(0,Math.ceil((at-el)/1000)) });
  const tl=$('tleft'); if(tl) tl.textContent=Math.max(0,Math.ceil((sm*3-el)/1000));
  if(el>=sm*3) endTask();
 }
 function endTask(){
+ if(G.ph!=='q') return;
  clearInterval(tickH); const task=G.tasks[G.ti], total=stepSec*3000;
  for(const p of plist()){ const a=G.ans[p.pid], pl=G.players[p.pid];
   if(a&&a.c===task.cor){ const pts=Math.round(1000-500*Math.min(1,a.t/total)); pl.score+=pts; pl.time+=a.t; pl.last={ok:1,pts} }
@@ -726,12 +735,21 @@ function updNext(){
  b.textContent=t; b.disabled=(G.ph==='lobby'&&!plist().length);
 }
 function joinURL(){ return location.origin+location.pathname+location.search+'#'+G.code }
+function fitChips(){ // gjør navnelappene mindre til alle får plass over julefigurene
+ const ch=document.querySelector('#plist .chips'); if(!ch) return; const cast=$('cast');
+ cast.classList.toggle('small',plist().length>16);
+ const limit=()=>Math.min(innerHeight-8,(cast.children.length?cast.getBoundingClientRect().top:innerHeight)-6);
+ for(let z=0;z<=3;z++){ ch.className='chips'+(z?' z'+z:''); if(ch.getBoundingClientRect().bottom<=limit()) return; }
+ // fortsatt for trangt: la julefigurene vike
+ cast.classList.add('hidden'); }
+addEventListener('resize',()=>{ if(G&&G.ph==='lobby'){ $('cast').classList.remove('hidden'); fitChips() } });
 function renderLobbyPlayers(){
  const el=$('plist'); if(!el) return; const ps=plist().sort((a,b)=>a.j-b.j);
  el.innerHTML=`<h3><em>${ps.length}</em> av ${MAXP} spillere er med</h3><div class="chips">${ps.length?ps.map(p=>`<span class="pc${p.on===false?' off':''}">${esc(p.name)}<button title="Fjern" aria-label="Fjern ${esc(p.name)}" data-kick="${esc(p.pid)}">×</button></span>`).join(''):'<span class="empty">Venter på de første spillerne …</span>'}</div>`;
+ $('cast').classList.remove('hidden'); fitChips();
 }
 function renderCast(){
- const c=$('cast'); if(!G||G.ph!=='lobby'){ c.innerHTML=''; return }
+ const c=$('cast'); if(!G||G.ph!=='lobby'){ c.innerHTML=''; c.classList.remove('small','hidden'); return }
  const list=(PH.length?PH.map(p=>p.costume):DEFAULT_CAST).slice(0,7);
  c.innerHTML=list.map((t,i)=>`<div class="c" style="animation-delay:-${i*.4}s">${charSVG(t).replace('class="bob"',`class="bob" style="animation-delay:-${i*.5}s"`)}<span>${COSTUMES[t]}</span></div>`).join('');
 }
@@ -770,7 +788,7 @@ function render(){
   } else {
    const p=PH.find(x=>x.id===task.ref)||{};
    const st=rev?4:G.step;
-   m.innerHTML=head+`<div class="chr"><div class="frame">${p.url?photoSVG(p,st):''}</div><div><div class="stepinfo">${rev?`Det var <span style="color:var(--gold)">${esc(p.name)}</span>!`:`${COSTUMES[p.costume]||'Figur'} – trinn ${G.step} av 3${G.step<3?` · neste trinn om <span data-cd="${G.step}">${sm}</span> s`:''}`}</div>${optTiles(task,rev).replace('class="opts"','class="opts"')}${foot}</div></div>`;
+   m.innerHTML=head+`<div class="chr"><div class="frame">${p.url?photoSVG(p,st):''}</div><div><div class="stepinfo">${rev?`Det var <span style="color:var(--gold)">${esc(p.name)}</span>!`:`${COSTUMES[p.costume]||'Figur'} – trinn ${G.step} av 3${G.step<3?` · neste trinn om <span data-cd="${G.step}">${sm}</span> s`:''}`}</div>${optTiles(task,rev)}${foot}</div></div>`;
   }
   return; }
  if(G.ph==='board'){
@@ -810,6 +828,8 @@ function renderSetup(){
   <label>Ansiktsstørrelse<input type="range" data-f="fw" min=".1" max=".9" step=".01" value="${p.fw}"></label>
   <div class="st">${[1,2,3,4].map(s=>`<button data-st="${s}" class="${(+(p._st||1))===s?'on':''}">${s<4?'Trinn '+s:'Uten'}</button>`).join('')}<button class="rm" data-rm="${p.id}">Fjern</button></div></div>`).join('');
  const names=PH.map(p=>p.name.trim().toLowerCase()); const dup=names.some((n,i)=>names.indexOf(n)!==i);
+ const free=uniqI(decoyNames()).filter(n=>!names.includes(n.trim().toLowerCase())).length;
+ g.insertAdjacentHTML('beforeend', PH.length&&free<2?`<p class="warn" style="grid-column:1/-1">Lista «Flere navn» under må ha minst 2 navn som ikke står på bildene – ellers hoppes del 2 over.</p>`:'');
  g.insertAdjacentHTML('beforeend', !PH.length?`<p class="warn" style="grid-column:1/-1">Ingen bilder lastet opp – del 2 hoppes over.</p>`:dup?`<p class="warn" style="grid-column:1/-1">To bilder har samme navn – gi dem ulike navn.</p>`:'');
  $('stepSec').value=String(stepSec); $('decoys').value=decoyNames().join('\n'); $('netInfo').textContent=netText();
 }
@@ -830,6 +850,7 @@ function setupEvents(){
  const d=$('drop'); d.addEventListener('dragover',e=>{e.preventDefault();d.style.background='#e2f0ff'}); d.addEventListener('dragleave',()=>d.style.background='');
  d.addEventListener('drop',e=>{e.preventDefault();d.style.background='';addFiles([...e.dataTransfer.files])});
  $('decoys').addEventListener('input',e=>LS.set('jq-names',e.target.value.split('\n').map(x=>x.trim()).filter(Boolean)));
+ $('decoys').addEventListener('change',()=>{ const ta=$('decoys'), pos=ta.selectionStart; renderSetup(); try{ta.setSelectionRange(pos,pos)}catch(e){} });
  $('stepSec').addEventListener('change',e=>{stepSec=+e.target.value;LS.set('jq-step',stepSec)});
  $('setupBtn').onclick=()=>{ renderSetup(); $('setup').classList.remove('hidden') };
  $('setupClose').onclick=()=>{ $('setup').classList.add('hidden'); render() };
@@ -847,7 +868,7 @@ function resumeGame(){
  save(); startHosting(G.code); render();
 }
 function newGameSamePlayers(){
- const keep=G.players; G=freshGame(G.code); Object.entries(keep).forEach(([k,p])=>G.players[k]={...p,score:0,time:0,last:null}); resetTree(); save(); push(); render();
+ const keep=G.players, rej=G.rej; G=freshGame(G.code); G.rej=rej; Object.entries(keep).forEach(([k,p])=>G.players[k]={...p,score:0,time:0,last:null}); resetTree(); save(); push(); render();
 }
 function resetTree(){ dropped=new Set(); $('treeCol').innerHTML=treeSVG() }
 
@@ -863,8 +884,11 @@ async function hostMain(){
  $('nextBtn').onclick=next;
  $('main').addEventListener('click',e=>{ const k=e.target.dataset&&e.target.dataset.kick; if(k&&G.ph==='lobby'){ delete G.players[k]; G.rej[k]='kick'; save(); push(); renderSoft() } });
  $('fsBtn').onclick=()=>{ try{ document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen() }catch(e){} };
- document.addEventListener('keydown',e=>{ if(!$('setup').classList.contains('hidden')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if(e.key===' '||e.key==='Enter'||e.key==='ArrowRight'){ e.preventDefault(); if(!$('nextBtn').disabled) next() } });
- setInterval(()=>{ if(G.ph!=='q') push() },5000); // jevnlig oppfrisking for nye/tilbakekoblede mobiler
+ document.addEventListener('keydown',e=>{ if(!$('setup').classList.contains('hidden')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if(e.key===' '||e.key==='Enter'||e.key==='ArrowRight'){ e.preventDefault(); if(e.repeat) return; if(document.activeElement&&document.activeElement.blur) document.activeElement.blur(); if(!$('nextBtn').disabled) next() } });
+ document.addEventListener('keyup',e=>{ if(e.key===' '&&e.target.tagName==='BUTTON') e.preventDefault() });
+ // knapper skal ikke beholde fokus etter klikk (ellers kan mellomrom trykke dem på nytt)
+ document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('#host button'); if(b) setTimeout(()=>b.blur(),0) });
+ setInterval(()=>push(),4000); // jevnlig oppfrisking for nye/tilbakekoblede mobiler
 }
 
 /* ===================== SPILLER (MOBIL) ===================== */
@@ -919,9 +943,9 @@ function connectPlayer(){
  if(PT) PT.close(); PS=null;
  history.replaceState(null,'',location.pathname+location.search+'#'+me.code);
  const sendJoin=()=>PT&&PT.send({t:'join',pid:me.pid,name:me.name});
- PT=playerTransport(me.code,s=>{ const prev=PS&&PS.ph+(PS.task?PS.task.qid:'')+PS.ti+(PS.P&&PS.P[me.pid]?PS.P[me.pid].join():'')+PS.n+PS.pod; PS=s; recvAt=performance.now();
+ PT=playerTransport(me.code,s=>{ const key=x=>x.ph+(x.task?x.task.qid:'')+x.ti+(x.P&&x.P[me.pid]?x.P[me.pid].join():'')+x.n+x.pod+(x.rej&&x.rej[me.pid]||''); const prev=PS&&key(PS); PS=s; recvAt=performance.now();
    if(!s.P||!s.P[me.pid]){ if(!(s.rej&&s.rej[me.pid])) sendJoin() }
-   const now=s.ph+(s.task?s.task.qid:'')+s.ti+(s.P&&s.P[me.pid]?s.P[me.pid].join():'')+s.n+s.pod; if(now!==prev) pRender() },
+   if(key(s)!==prev) pRender() },
   ok=>{ $('pDot').classList.toggle('ok',ok===true); netWhy=ok; showNet() },
   sendJoin);
  pRender();
